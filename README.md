@@ -26,17 +26,29 @@ Fetch full details for a known SNOMED CT concept ID.
 
 ## Configuration
 
-The server requires a `FHIR_TERMINOLOGY_SERVER_URL` environment variable pointing to the FHIR base URL of your terminology server.
+The server supports two backends, controlled by the `SNOMED_BACKEND` environment variable:
 
-```bash
-export FHIR_TERMINOLOGY_SERVER_URL=https://your-terminology-server.example/fhir
-```
+| Backend | `SNOMED_BACKEND` | URL variable | Default |
+|---------|-----------------|--------------|---------|
+| Remote FHIR server | `remote` (default) | `FHIR_REMOTE_URL` | `https://r4.ontoserver.csiro.au/fhir` |
+| Local Snowstorm | `local` | `SNOWSTORM_LOCAL_URL` | `http://localhost:8080/fhir` |
 
-Copy `.env.example` and fill in your server URL:
+Copy `.env.example` and configure:
 
 ```bash
 cp .env.example .env
-# edit .env with your FHIR server URL
+```
+
+**Local Snowstorm** (e.g. running on localhost:8080):
+```env
+SNOMED_BACKEND=local
+# SNOWSTORM_LOCAL_URL=http://localhost:8080/fhir  # override if non-default port
+```
+
+**Remote server** (default):
+```env
+SNOMED_BACKEND=remote
+FHIR_REMOTE_URL=https://r4.ontoserver.csiro.au/fhir
 ```
 
 ## Installation
@@ -47,6 +59,7 @@ pip install mcp httpx pydantic
 
 ### Claude Desktop config (`claude_desktop_config.json`)
 
+Using a local Snowstorm instance:
 ```json
 {
   "mcpServers": {
@@ -54,7 +67,23 @@ pip install mcp httpx pydantic
       "command": "python",
       "args": ["/absolute/path/to/server.py"],
       "env": {
-        "FHIR_TERMINOLOGY_SERVER_URL": "https://your-terminology-server.example/fhir"
+        "SNOMED_BACKEND": "local"
+      }
+    }
+  }
+}
+```
+
+Using a remote server:
+```json
+{
+  "mcpServers": {
+    "snomed-ct": {
+      "command": "python",
+      "args": ["/absolute/path/to/server.py"],
+      "env": {
+        "SNOMED_BACKEND": "remote",
+        "FHIR_REMOTE_URL": "https://r4.ontoserver.csiro.au/fhir"
       }
     }
   }
@@ -64,20 +93,21 @@ pip install mcp httpx pydantic
 ### Claude Code
 
 ```bash
-FHIR_TERMINOLOGY_SERVER_URL=https://your-terminology-server.example/fhir claude mcp add snomed-ct python /absolute/path/to/server.py
+claude mcp add snomed-ct python /absolute/path/to/server.py
 ```
 
-Or add the env var to your shell profile and then:
+The server reads its configuration from the `.env` file. You can also pass env vars inline:
 
 ```bash
-claude mcp add snomed-ct python /absolute/path/to/server.py
+SNOMED_BACKEND=local claude mcp add snomed-ct python /absolute/path/to/server.py
 ```
 
 ## Requirements
 
 - Python 3.10+
-- A FHIR R4 terminology server with SNOMED CT loaded and ECL support
-- Network access to your terminology server
+- One of:
+  - A local [Snowstorm](https://github.com/IHTSDO/snowstorm) instance with SNOMED CT loaded
+  - A remote FHIR R4 terminology server with SNOMED CT and ECL support
 
 ## Example usage
 

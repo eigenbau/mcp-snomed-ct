@@ -52,10 +52,11 @@ print(f"SNOMED CT backend: {_backend} → {_fhir_base}", file=sys.stderr)
 FHIR_EXPAND_URL = f"{_fhir_base}/ValueSet/$expand"
 SNOMED_BASE = "http://snomed.info/sct"
 
-DOMAIN_PROCEDURE       = "<<71388002"
+DOMAIN_PROCEDURE        = "<<71388002"
 DOMAIN_CLINICAL_FINDING = "<<404684003"
-DOMAIN_OBSERVABLE      = "<<363787002"
-DOMAIN_ALL             = "(<<404684003 OR <<363787002 OR <<71388002)"
+DOMAIN_OBSERVABLE       = "<<363787002"
+DOMAIN_BODY_STRUCTURE   = "<<123037004"
+DOMAIN_ALL              = "(<<404684003 OR <<363787002 OR <<71388002 OR <<123037004)"
 
 FSN_CODE     = "900000000000003001"
 SYNONYM_CODE = "900000000000013009"
@@ -77,6 +78,7 @@ class SnomedDomain(str, Enum):
     PROCEDURE       = "procedure"
     CLINICAL_FINDING = "clinical_finding"
     OBSERVABLE      = "observable"
+    BODY_STRUCTURE  = "body_structure"
     ALL             = "all"
 
 
@@ -104,7 +106,8 @@ class LookupInput(BaseModel):
             "SNOMED CT domain: 'procedure' (surgeries/therapies/tests), "
             "'clinical_finding' (diseases/signs/symptoms), "
             "'observable' (measurements/scores/lab values), "
-            "'all' (search all three domains)."
+            "'body_structure' (anatomical structures/organs/body regions), "
+            "'all' (search all domains)."
         ),
     )
     count: int = Field(default=DEFAULT_COUNT, description=f"Max results (1-{MAX_COUNT})", ge=1, le=MAX_COUNT)
@@ -134,6 +137,7 @@ def _domain_to_ecl(domain: SnomedDomain) -> str:
         SnomedDomain.PROCEDURE:        DOMAIN_PROCEDURE,
         SnomedDomain.CLINICAL_FINDING: DOMAIN_CLINICAL_FINDING,
         SnomedDomain.OBSERVABLE:       DOMAIN_OBSERVABLE,
+        SnomedDomain.BODY_STRUCTURE:   DOMAIN_BODY_STRUCTURE,
         SnomedDomain.ALL:              DOMAIN_ALL,
     }[domain]
 
@@ -215,7 +219,7 @@ async def snomed_lookup(params: LookupInput) -> str:
     Args:
         params (LookupInput):
             - term (str): Standardized clinical term (see instructions above)
-            - domain (str): 'procedure' | 'clinical_finding' | 'observable' | 'all'
+            - domain (str): 'procedure' | 'clinical_finding' | 'observable' | 'body_structure' | 'all'
             - count (int): Max results (default 10, max 50)
 
     Returns:

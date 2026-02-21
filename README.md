@@ -15,7 +15,8 @@ Search for SNOMED CT concepts by clinical term.
   - `"procedure"` — surgeries, therapies, tests (`<<71388002`)
   - `"clinical_finding"` — diseases, signs, symptoms (`<<404684003`)
   - `"observable"` — measurements, scores, lab values (`<<363787002`)
-  - `"all"` — search across all three domains
+  - `"body_structure"` — anatomical structures, organs, body regions (`<<123037004`)
+  - `"all"` — search across all domains
 - `count` (integer, optional, default `10`, max `50`) — Max results to return
 
 ### `snomed_get_by_code`

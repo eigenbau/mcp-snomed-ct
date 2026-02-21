@@ -2,11 +2,13 @@
 SNOMED CT MCP Server
 
 Provides SNOMED CT concept lookup via a FHIR R4 terminology server's
-ValueSet/$expand API.  Compatible with any FHIR-compliant terminology server
-that supports SNOMED CT and ECL (e.g. Snowstorm, Ontoserver, HAPI FHIR).
+ValueSet/$expand API.  Supports two backends:
 
-Configure the server URL via the FHIR_TERMINOLOGY_SERVER_URL environment
-variable (must point to the FHIR base URL, e.g. https://my-server.example/fhir).
+  - remote : a hosted FHIR terminology server (Ontoserver, HAPI FHIR, etc.)
+  - local  : a local Snowstorm instance (default http://localhost:8080/fhir)
+
+Set the SNOMED_BACKEND env var to "remote" or "local", then configure the
+corresponding URL.  See .env.example for details.
 """
 
 import os
@@ -28,15 +30,24 @@ except ImportError:
 # Constants
 # ---------------------------------------------------------------------------
 
-_fhir_base = os.environ.get("FHIR_TERMINOLOGY_SERVER_URL", "").rstrip("/")
-if not _fhir_base:
+_REMOTE_DEFAULT = "https://r4.ontoserver.csiro.au/fhir"
+_LOCAL_DEFAULT  = "http://localhost:8080/fhir"
+
+_backend = os.environ.get("SNOMED_BACKEND", "remote").strip().lower()
+
+if _backend == "local":
+    _fhir_base = os.environ.get("SNOWSTORM_LOCAL_URL", _LOCAL_DEFAULT).rstrip("/")
+elif _backend == "remote":
+    _fhir_base = os.environ.get("FHIR_REMOTE_URL", _REMOTE_DEFAULT).rstrip("/")
+else:
     print(
-        "ERROR: FHIR_TERMINOLOGY_SERVER_URL environment variable is not set.\n"
-        "Set it to the FHIR base URL of your terminology server, e.g.:\n"
-        "  export FHIR_TERMINOLOGY_SERVER_URL=https://my-server.example/fhir",
+        f"ERROR: Unknown SNOMED_BACKEND '{_backend}'.\n"
+        "Set SNOMED_BACKEND to 'remote' or 'local'.",
         file=sys.stderr,
     )
     sys.exit(1)
+
+print(f"SNOMED CT backend: {_backend} → {_fhir_base}", file=sys.stderr)
 
 FHIR_EXPAND_URL = f"{_fhir_base}/ValueSet/$expand"
 SNOMED_BASE = "http://snomed.info/sct"
@@ -158,8 +169,11 @@ def _handle_error(e: Exception) -> str:
     return f"Error: {type(e).__name__}: {e}"
 
 
+_TIMEOUT = 5.0 if _backend == "local" else 15.0
+
+
 async def _expand(params: dict) -> dict:
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         r = await client.get(FHIR_EXPAND_URL, params=params)
         r.raise_for_status()
         return r.json()

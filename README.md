@@ -110,6 +110,35 @@ SNOMED_BACKEND=local claude mcp add snomed-ct python /absolute/path/to/server.py
   - A local [Snowstorm](https://github.com/IHTSDO/snowstorm) instance with SNOMED CT loaded
   - A remote FHIR R4 terminology server with SNOMED CT and ECL support
 
+## Running a local terminology server with Snowstorm
+
+[Snowstorm](https://github.com/IHTSDO/snowstorm) is SNOMED International's open-source terminology server. It provides a FHIR R4 endpoint and full ECL support, making it the recommended local backend for this MCP server.
+
+### Quick start with Docker
+
+The fastest way to get Snowstorm running locally is with Docker Compose. See the [Snowstorm documentation](https://github.com/IHTSDO/snowstorm?tab=readme-ov-file#option-2---use-docker-recommended) for full details.
+
+```bash
+git clone https://github.com/IHTSDO/snowstorm.git
+cd snowstorm
+docker-compose up -d
+```
+
+Once Snowstorm is running, you need to import a SNOMED CT release package. You can obtain RF2 release files from [MLDS](https://mlds.ihtsdotools.org/) (Member Licensing & Distribution Service) — a SNOMED International account is required.
+
+After import, verify the FHIR endpoint is available:
+
+```bash
+curl http://localhost:8080/fhir/metadata
+```
+
+Then configure this MCP server to use it:
+
+```env
+SNOMED_BACKEND=local
+SNOWSTORM_LOCAL_URL=http://localhost:8080/fhir
+```
+
 ## Example usage
 
 ```

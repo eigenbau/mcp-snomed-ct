@@ -52,17 +52,90 @@ print(f"SNOMED CT backend: {_backend} → {_fhir_base}", file=sys.stderr)
 FHIR_EXPAND_URL = f"{_fhir_base}/ValueSet/$expand"
 SNOMED_BASE = "http://snomed.info/sct"
 
-DOMAIN_PROCEDURE        = "<<71388002"
-DOMAIN_CLINICAL_FINDING = "<<404684003"
-DOMAIN_OBSERVABLE       = "<<363787002"
-DOMAIN_BODY_STRUCTURE   = "<<123037004"
-DOMAIN_ALL              = "(<<404684003 OR <<363787002 OR <<71388002 OR <<123037004)"
-
 FSN_CODE     = "900000000000003001"
 SYNONYM_CODE = "900000000000013009"
 
 DEFAULT_COUNT = 10
 MAX_COUNT     = 50
+
+# ---------------------------------------------------------------------------
+# Full SNOMED CT top-level hierarchy registry (single source of truth)
+# ---------------------------------------------------------------------------
+
+SNOMED_HIERARCHIES: dict[str, tuple[str, str]] = {
+    #  key                    (concept_id,   label for LLM descriptions)
+    "clinical_finding":       ("404684003",  "diseases, signs, symptoms"),
+    "procedure":              ("71388002",   "surgeries, therapies, diagnostic tests"),
+    "observable_entity":      ("363787002",  "measurements, scores, lab values"),
+    "body_structure":         ("123037004",  "anatomical structures, organs, body regions"),
+    "organism":               ("410607006",  "bacteria, viruses, organisms"),
+    "substance":              ("105590001",  "chemicals, dietary substances, biological substances"),
+    "pharmaceutical_product": ("373873005",  "medications, vaccines, clinical drugs"),
+    "specimen":               ("123038009",  "blood samples, tissue specimens"),
+    "special_concept":        ("370115009",  "special SNOMED concepts"),
+    "physical_object":        ("260787004",  "devices, implants, instruments"),
+    "physical_force":         ("78621006",   "radiation, thermal, mechanical forces"),
+    "event":                  ("272379006",  "accidents, incidents, occurrences"),
+    "environment":            ("308916002",  "locations, geographic regions, settings"),
+    "social_context":         ("408455009",  "occupations, religions, ethnic groups"),
+    "situation":              ("243796009",  "clinical situations with explicit context"),
+    "staging_and_scales":     ("254291000",  "tumor staging, assessment scales"),
+    "qualifier_value":        ("362981000",  "severity, laterality, other qualifiers"),
+    "record_artifact":        ("419891008",  "clinical documents, forms, records"),
+    "snomed_model_component": ("900000000000441003", "metadata and model components"),
+}
+
+# ---------------------------------------------------------------------------
+# Parse SNOMED_DOMAINS env var
+# ---------------------------------------------------------------------------
+
+def _parse_configured_domains() -> list[str]:
+    raw = os.environ.get("SNOMED_DOMAINS", "").strip()
+    if not raw or raw.lower() == "all":
+        return list(SNOMED_HIERARCHIES.keys())
+
+    requested = [d.strip().lower() for d in raw.split(",") if d.strip()]
+    valid = []
+    for d in requested:
+        if d in SNOMED_HIERARCHIES:
+            valid.append(d)
+        else:
+            print(f"WARNING: Unknown SNOMED domain '{d}' — skipping.", file=sys.stderr)
+
+    if not valid:
+        print("WARNING: No valid SNOMED domains configured — falling back to all 19.", file=sys.stderr)
+        return list(SNOMED_HIERARCHIES.keys())
+
+    return valid
+
+_configured_domains: list[str] = _parse_configured_domains()
+
+print(
+    f"SNOMED CT domains ({len(_configured_domains)}): {', '.join(_configured_domains)}",
+    file=sys.stderr,
+)
+
+# ---------------------------------------------------------------------------
+# Dynamic SnomedDomain enum
+# ---------------------------------------------------------------------------
+
+_enum_members = {d.upper(): d for d in _configured_domains}
+_enum_members["ALL"] = "all"
+SnomedDomain = Enum("SnomedDomain", _enum_members, type=str)
+
+# ---------------------------------------------------------------------------
+# Dynamic descriptions (derived from registry)
+# ---------------------------------------------------------------------------
+
+_domain_desc_parts = [
+    f"'{d}' ({SNOMED_HIERARCHIES[d][1]})" for d in _configured_domains
+]
+_domain_description = (
+    "SNOMED CT domain: " + ", ".join(_domain_desc_parts) + ". "
+    "'all' searches all configured domains."
+)
+
+_default_domain = SnomedDomain(_configured_domains[0]) if len(_configured_domains) == 1 else SnomedDomain("all")
 
 # ---------------------------------------------------------------------------
 # Server
@@ -71,16 +144,8 @@ MAX_COUNT     = 50
 mcp = FastMCP("snomed_ct_mcp")
 
 # ---------------------------------------------------------------------------
-# Enums & models
+# Models
 # ---------------------------------------------------------------------------
-
-class SnomedDomain(str, Enum):
-    PROCEDURE       = "procedure"
-    CLINICAL_FINDING = "clinical_finding"
-    OBSERVABLE      = "observable"
-    BODY_STRUCTURE  = "body_structure"
-    ALL             = "all"
-
 
 class LookupInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, validate_assignment=True, extra="forbid")
@@ -101,14 +166,8 @@ class LookupInput(BaseModel):
         min_length=1, max_length=200,
     )
     domain: SnomedDomain = Field(
-        default=SnomedDomain.ALL,
-        description=(
-            "SNOMED CT domain: 'procedure' (surgeries/therapies/tests), "
-            "'clinical_finding' (diseases/signs/symptoms), "
-            "'observable' (measurements/scores/lab values), "
-            "'body_structure' (anatomical structures/organs/body regions), "
-            "'all' (search all domains)."
-        ),
+        default=_default_domain,
+        description=_domain_description,
     )
     count: int = Field(default=DEFAULT_COUNT, description=f"Max results (1-{MAX_COUNT})", ge=1, le=MAX_COUNT)
 
@@ -132,14 +191,11 @@ class GetByCodeInput(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _domain_to_ecl(domain: SnomedDomain) -> str:
-    return {
-        SnomedDomain.PROCEDURE:        DOMAIN_PROCEDURE,
-        SnomedDomain.CLINICAL_FINDING: DOMAIN_CLINICAL_FINDING,
-        SnomedDomain.OBSERVABLE:       DOMAIN_OBSERVABLE,
-        SnomedDomain.BODY_STRUCTURE:   DOMAIN_BODY_STRUCTURE,
-        SnomedDomain.ALL:              DOMAIN_ALL,
-    }[domain]
+def _domain_to_ecl(domain) -> str:
+    if domain.value == "all":
+        ecls = [f"<<{SNOMED_HIERARCHIES[d][0]}" for d in _configured_domains]
+        return "(" + " OR ".join(ecls) + ")" if len(ecls) > 1 else ecls[0]
+    return f"<<{SNOMED_HIERARCHIES[domain.value][0]}"
 
 
 def _parse_concept(entry: dict) -> dict:
@@ -219,14 +275,15 @@ async def snomed_lookup(params: LookupInput) -> str:
     Args:
         params (LookupInput):
             - term (str): Standardized clinical term (see instructions above)
-            - domain (str): 'procedure' | 'clinical_finding' | 'observable' | 'body_structure' | 'all'
+            - domain (str): """ + " | ".join(f"'{d}'" for d in _configured_domains) + """ | 'all'
             - count (int): Max results (default 10, max 50)
 
     Returns:
-        str: JSON with keys: query, results[], error
+        str: JSON with keys: query, results[], config, error
     """
     ecl = _domain_to_ecl(params.domain)
     fhir_url = f"{SNOMED_BASE}?fhir_vs=ecl/{ecl}"
+    config_meta = {"active_domains": list(_configured_domains)}
 
     try:
         data = await _expand({
@@ -239,6 +296,7 @@ async def snomed_lookup(params: LookupInput) -> str:
     except Exception as e:
         return json.dumps({
             "query": {"term": params.term, "ecl": ecl, "domain": params.domain, "total_matches": None, "returned": 0},
+            "config": config_meta,
             "results": [],
             "error": {"type": "api_error", "message": _handle_error(e)},
         }, indent=2)
@@ -247,8 +305,22 @@ async def snomed_lookup(params: LookupInput) -> str:
     total    = data.get("expansion", {}).get("total")
 
     if not contains:
+        no_results_steps = [
+            "1. Rephrase as formal clinical terminology and retry "
+            "(e.g. 'bad back' → 'low back pain', 'can't walk' → 'inability to bear weight', "
+            "'going from place to place' → 'ambulation' or 'locomotion').",
+            "2. Try a shorter or more specific term "
+            "(e.g. 'pain' instead of 'chronic musculoskeletal pain syndrome').",
+        ]
+        if len(_configured_domains) > 1:
+            no_results_steps.append("3. Try domain='all' to search all configured domains.")
+        no_results_steps.extend([
+            f"{'4' if len(_configured_domains) > 1 else '3'}. Consider synonyms: eponyms, Latin/Greek roots, British/American spelling variants.",
+            f"{'5' if len(_configured_domains) > 1 else '4'}. Use the 'normalize_clinical_term' prompt for a systematic multi-candidate workflow.",
+        ])
         return json.dumps({
             "query": {"term": params.term, "ecl": ecl, "domain": params.domain, "total_matches": 0, "returned": 0},
+            "config": config_meta,
             "results": [],
             "error": {
                 "type": "no_results",
@@ -256,20 +328,14 @@ async def snomed_lookup(params: LookupInput) -> str:
                     f"No SNOMED CT concepts found for '{params.term}' in domain '{params.domain}'. "
                     "The FHIR terminology server uses prefix matching only — lay or colloquial terms will not match. "
                     "Suggested actions for the calling LLM:\n"
-                    "1. Rephrase as formal clinical terminology and retry "
-                    "(e.g. 'bad back' → 'low back pain', 'can't walk' → 'inability to bear weight', "
-                    "'going from place to place' → 'ambulation' or 'locomotion').\n"
-                    "2. Try a shorter or more specific term "
-                    "(e.g. 'pain' instead of 'chronic musculoskeletal pain syndrome').\n"
-                    "3. Try domain='all' if you used a specific domain.\n"
-                    "4. Consider synonyms: eponyms, Latin/Greek roots, British/American spelling variants.\n"
-                    "5. Use the 'normalize_clinical_term' prompt for a systematic multi-candidate workflow."
+                    + "\n".join(no_results_steps)
                 ),
             },
         }, indent=2)
 
     return json.dumps({
         "query": {"term": params.term, "ecl": ecl, "domain": params.domain, "total_matches": total, "returned": len(contains)},
+        "config": config_meta,
         "results": [_parse_concept(c) for c in contains],
         "error": None,
     }, indent=2)
@@ -358,6 +424,7 @@ def normalize_clinical_term(raw_input: str, clinical_context: str = "") -> str:
         "Include: preferred SNOMED term (if known), Latin/Greek roots, synonyms,\n"
         "British and American spelling variants. Format as a numbered list.\n\n"
         "**Step 4 — Search**\n"
+        f"Active domains: {', '.join(_configured_domains)}.\n"
         "Call snomed_lookup for each candidate term (use domain='all' unless clinical_context\n"
         "restricts the domain). Collect all results.\n"
         "If a search returns no results, apply the retry suggestions in the error message\n"

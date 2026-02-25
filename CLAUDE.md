@@ -1,0 +1,53 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+SNOMED CT MCP server — provides LLM-accessible tools for searching and retrieving SNOMED CT clinical terminology concepts via FHIR R4 terminology servers. Single-file server (`server.py`, ~450 lines) built with FastMCP.
+
+## Running the Server
+
+```bash
+# Install dependencies (using venv)
+pip install -r requirements.txt
+
+# Run
+python server.py
+```
+
+The server reads `.env` for configuration. Key variables:
+- `SNOMED_BACKEND` — `"local"` (Snowstorm) or `"remote"` (hosted FHIR server)
+- `SNOWSTORM_LOCAL_URL` / `FHIR_REMOTE_URL` — backend endpoint
+- `SNOMED_DOMAINS` — comma-separated list to restrict searchable domains (default: all 19)
+
+## Architecture
+
+Everything lives in `server.py`. The flow:
+
+1. **`SNOMED_HIERARCHIES` dict** (single source of truth) maps domain names to SNOMED CT root concept IDs and human-readable labels
+2. **`SNOMED_DOMAINS` env var** is parsed at startup to filter which domains are active
+3. **`SnomedDomain` enum** is dynamically generated from active domains — this is what the LLM sees in the tool schema
+4. **Tool descriptions** are dynamically built from the registry so the LLM knows what each domain contains
+
+Request path: domain name → `_domain_to_ecl()` builds ECL expression (e.g., `<<404684003`) → `_expand()` calls FHIR `ValueSet/$expand` via httpx → `_parse_concept()` extracts code, preferred term, FSN, synonyms from response.
+
+### MCP Interface
+
+**Tools:**
+- `snomed_lookup` — search by clinical term, scoped to a domain
+- `snomed_get_by_code` — fetch full concept details by numeric ID
+
+**Prompts:**
+- `normalize_clinical_term` — structured 5-step workflow guiding the LLM to normalize lay/informal language into a verified SNOMED CT concept with confidence scoring
+
+### Key Design Decisions
+
+- FHIR API uses **prefix matching only** — tool descriptions instruct the LLM to convert lay language to formal clinical terminology before searching
+- Timeouts differ by backend: 5s local, 15s remote
+- No-results responses include structured retry suggestions for the LLM
+- All domain metadata (concept IDs, labels, enum members, tool descriptions) derives from the single `SNOMED_HIERARCHIES` dict — add a domain there and everything else follows
+
+## No Tests
+
+There are currently no automated tests. Validation is done via Pydantic models with field validators and regex constraints.

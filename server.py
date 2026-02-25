@@ -171,6 +171,22 @@ class LookupInput(BaseModel):
     )
     count: int = Field(default=DEFAULT_COUNT, description=f"Max results (1-{MAX_COUNT})", ge=1, le=MAX_COUNT)
 
+    @field_validator("domain", mode="before")
+    @classmethod
+    def fuzzy_match_domain(cls, v):
+        if isinstance(v, str):
+            v = v.strip().lower()
+            try:
+                return SnomedDomain(v)
+            except ValueError:
+                pass
+            matches = [d for d in _configured_domains if d.startswith(v)]
+            if len(matches) == 1:
+                return SnomedDomain(matches[0])
+        raise ValueError(
+            f"Unknown domain '{v}'. Valid domains: {', '.join(_configured_domains)}, all"
+        )
+
     @field_validator("term")
     @classmethod
     def term_not_blank(cls, v: str) -> str:

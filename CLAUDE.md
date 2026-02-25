@@ -47,6 +47,7 @@ Request path: domain name → `_domain_to_ecl()` builds ECL expression (e.g., `<
 - Timeouts differ by backend: 5s local, 15s remote
 - No-results responses include structured retry suggestions for the LLM
 - All domain metadata (concept IDs, labels, enum members, tool descriptions) derives from the single `SNOMED_HIERARCHIES` dict — add a domain there and everything else follows
+- `domain` field has a `mode="before"` Pydantic validator that does **startswith prefix matching** to recover from truncated LLM tool calls (e.g., `"procedur"` → `"procedure"`). Only resolves when exactly one domain matches; ambiguous prefixes are rejected
 
 ## No Tests
 

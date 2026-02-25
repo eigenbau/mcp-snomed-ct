@@ -158,7 +158,7 @@ class LookupInput(BaseModel):
             "'bad back' → 'low back pain'; "
             "'can't walk on it' → 'inability to bear weight'; "
             "'going from place to place' → 'ambulation'; "
-            "'water on the knee' → 'knee joint effusion'. "
+            "'water in the knee' → 'knee joint effusion'. "
             "Expand abbreviations (e.g. 'T2DM' → 'type 2 diabetes mellitus', 'HTN' → 'hypertension'). "
             "Use a single focused concept per search — avoid multi-symptom phrases. "
             "If unsure, generate 2–3 clinical term candidates and search for each separately."
@@ -262,7 +262,7 @@ async def snomed_lookup(params: LookupInput) -> str:
     Before calling this tool:
     1. Translate informal input into standardized clinical English.
        Examples: 'bad back' → 'low back pain', 'can't walk' → 'inability to bear weight',
-       'water on the knee' → 'knee joint effusion', 'going from place to place' → 'ambulation'.
+       'water in the knee' → 'knee joint effusion', 'going from place to place' → 'ambulation'.
     2. Expand all abbreviations (T2DM → type 2 diabetes mellitus, SOB → dyspnoea).
     3. If the clinical concept is ambiguous, generate 2–3 candidate terms and call
        this tool separately for each, then compare results.

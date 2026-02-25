@@ -264,7 +264,7 @@ async def snomed_lookup(params: LookupInput) -> str:
        Examples: 'bad back' → 'low back pain', 'can't walk' → 'inability to bear weight',
        'water on the knee' → 'knee joint effusion', 'going from place to place' → 'ambulation'.
     2. Expand all abbreviations (T2DM → type 2 diabetes mellitus, SOB → dyspnoea).
-    3. If the clinical concept is ambiguous, generate 2–4 candidate terms and call
+    3. If the clinical concept is ambiguous, generate 2–3 candidate terms and call
        this tool separately for each, then compare results.
     4. For a structured multi-step normalization workflow, use the
        'normalize_clinical_term' prompt (available as a slash command).

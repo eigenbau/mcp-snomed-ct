@@ -11,12 +11,27 @@ Search for SNOMED CT concepts by clinical term.
 
 **Parameters:**
 - `term` (string, required) — Clinical term to search, e.g. `"exercise therapy"`, `"diabetes"`, `"appendectomy"`
-- `domain` (string, optional, default `"all"`) — Scope the search:
-  - `"procedure"` — surgeries, therapies, tests (`<<71388002`)
-  - `"clinical_finding"` — diseases, signs, symptoms (`<<404684003`)
-  - `"observable"` — measurements, scores, lab values (`<<363787002`)
-  - `"body_structure"` — anatomical structures, organs, body regions (`<<123037004`)
-  - `"all"` — search across all domains
+- `domain` (string, optional, default `"all"`) — Scope the search to a SNOMED CT top-level hierarchy:
+  - `"clinical_finding"` — diseases, signs, symptoms
+  - `"procedure"` — surgeries, therapies, diagnostic tests
+  - `"observable_entity"` — measurements, scores, lab values
+  - `"body_structure"` — anatomical structures, organs, body regions
+  - `"organism"` — bacteria, viruses, organisms
+  - `"substance"` — chemicals, dietary substances, biological substances
+  - `"pharmaceutical_product"` — medications, vaccines, clinical drugs
+  - `"specimen"` — blood samples, tissue specimens
+  - `"special_concept"` — special SNOMED concepts
+  - `"physical_object"` — devices, implants, instruments
+  - `"physical_force"` — radiation, thermal, mechanical forces
+  - `"event"` — accidents, incidents, occurrences
+  - `"environment"` — locations, geographic regions, settings
+  - `"social_context"` — occupations, religions, ethnic groups
+  - `"situation"` — clinical situations with explicit context
+  - `"staging_and_scales"` — tumor staging, assessment scales
+  - `"qualifier_value"` — severity, laterality, other qualifiers
+  - `"record_artifact"` — clinical documents, forms, records
+  - `"snomed_model_component"` — metadata and model components
+  - `"all"` — search across all configured domains
 - `count` (integer, optional, default `10`, max `50`) — Max results to return
 
 ### `snomed_get_by_code`
@@ -24,6 +39,16 @@ Fetch full details for a known SNOMED CT concept ID.
 
 **Parameters:**
 - `code` (string, required) — Numeric SNOMED CT concept ID, e.g. `"229070002"`
+
+## Prompts
+
+### `normalize_clinical_term`
+
+A structured multi-step prompt that guides the LLM through normalizing free-text or lay language into a verified SNOMED CT concept. The workflow: parse the input, expand abbreviations, generate candidate clinical terms, search each via `snomed_lookup`, and select the best match with a confidence score.
+
+**Parameters:**
+- `raw_input` (string, required) — The original user input in any language or format (lay, clinical, abbreviated)
+- `clinical_context` (string, optional) — Clinical domain hint to narrow the search (e.g. `"musculoskeletal"`, `"cardiology"`)
 
 ## Configuration
 
@@ -51,6 +76,20 @@ SNOMED_BACKEND=local
 SNOMED_BACKEND=remote
 FHIR_REMOTE_URL=https://r4.ontoserver.csiro.au/fhir
 ```
+
+### Domain filtering
+
+By default all 19 SNOMED CT top-level hierarchies are searchable. Use `SNOMED_DOMAINS` to restrict which domains are exposed in the tool schema:
+
+```env
+# Only expose three domains:
+SNOMED_DOMAINS=clinical_finding,procedure,pharmaceutical_product
+
+# Expose all domains (default):
+SNOMED_DOMAINS=all
+```
+
+When set, the server dynamically builds the domain enum and descriptions so the LLM only sees the configured domains. See `.env.example` for the full list.
 
 ## Installation
 

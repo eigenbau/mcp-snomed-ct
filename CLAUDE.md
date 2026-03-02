@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-SNOMED CT MCP server — provides LLM-accessible tools for searching and retrieving SNOMED CT clinical terminology concepts via FHIR R4 terminology servers. Single-file server (`server.py`, ~450 lines) built with FastMCP.
+SNOMED CT MCP server — provides LLM-accessible tools for searching, retrieving, and navigating SNOMED CT clinical terminology concepts via FHIR R4 terminology servers. Single-file server (`server.py`, ~660 lines) built with FastMCP.
 
 ## Running the Server
 
@@ -30,7 +30,9 @@ Everything lives in `server.py`. The flow:
 3. **`SnomedDomain` enum** is dynamically generated from active domains — this is what the LLM sees in the tool schema
 4. **Tool descriptions** are dynamically built from the registry so the LLM knows what each domain contains
 
-Request path: domain name → `_domain_to_ecl()` builds ECL expression (e.g., `<<404684003`) → `_expand()` calls FHIR `ValueSet/$expand` via httpx → `_parse_concept()` extracts code, preferred term, FSN, synonyms from response.
+Request path for lookup: domain name → `_domain_to_ecl()` builds ECL expression (e.g., `<<404684003`) → `_expand()` calls FHIR `ValueSet/$expand` via httpx → `_parse_concept()` extracts code, preferred term, FSN, synonyms from response.
+
+Request path for hierarchy navigation: `snomed_get_related` runs concurrent ECL queries via `_expand_ecl()` — self (`{code}`), parents (`>!{code}`), children (`<!{code}`), then siblings (children of each parent, minus self). Uses `asyncio.gather` for concurrency; siblings are computed in a second phase since they depend on the parents result. Nested ECL (e.g., `<!( >!{code} )`) is avoided because remote FHIR backends don't reliably support it.
 
 ### MCP Interface
 
@@ -50,6 +52,8 @@ Request path: domain name → `_domain_to_ecl()` builds ECL expression (e.g., `<
 - No-results responses include structured retry suggestions for the LLM
 - All domain metadata (concept IDs, labels, enum members, tool descriptions) derives from the single `SNOMED_HIERARCHIES` dict — add a domain there and everything else follows
 - `domain` field has a `mode="before"` Pydantic validator that does **startswith prefix matching** to recover from truncated LLM tool calls (e.g., `"procedur"` → `"procedure"`). Only resolves when exactly one domain matches; ambiguous prefixes are rejected
+- `_expand_ecl()` swallows exceptions and returns `([], None)` so that partial failures in concurrent hierarchy queries don't break the entire response
+- `snomed_get_related` docstring directs the LLM to the `explore_concept` prompt for semantic (cross-branch) exploration rather than pure hierarchy navigation
 
 ## No Tests
 

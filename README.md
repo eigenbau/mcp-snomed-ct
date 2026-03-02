@@ -40,6 +40,12 @@ Fetch full details for a known SNOMED CT concept ID.
 **Parameters:**
 - `code` (string, required) — Numeric SNOMED CT concept ID, e.g. `"229070002"`
 
+### `snomed_get_related`
+Navigate the SNOMED CT hierarchy for a concept. Returns the concept's parents (immediate supertypes), children (immediate subtypes), and siblings (other children of the same parents).
+
+**Parameters:**
+- `code` (string, required) — Numeric SNOMED CT concept ID, e.g. `"229070002"`
+
 ## Prompts
 
 ### `normalize_clinical_term`
@@ -49,6 +55,14 @@ A structured multi-step prompt that guides the LLM through normalizing free-text
 **Parameters:**
 - `raw_input` (string, required) — The original user input in any language or format (lay, clinical, abbreviated)
 - `clinical_context` (string, optional) — Clinical domain hint to narrow the search (e.g. `"musculoskeletal"`, `"cardiology"`)
+
+### `explore_concept`
+
+A structured multi-step prompt that guides the LLM through exploring concepts related to a starting concept, driven by the user's semantic intent. Goes beyond hierarchy navigation by combining IS-A traversal with targeted searches across different SNOMED domains — useful for questions like "what quantifiable measures relate to this concept?" or "what procedures are associated with this finding?".
+
+**Parameters:**
+- `code` (string, required) — SNOMED CT concept ID to explore from, e.g. `"282097004"`
+- `intent` (string, required) — What the user is looking for, e.g. `"quantifiable measures"`, `"related procedures"`, `"assessment scales"`
 
 ## Configuration
 
@@ -189,4 +203,7 @@ Get all synonyms for concept 229070002
 
 Find SNOMED codes for "chest pain"
 → snomed_lookup(term="chest pain", domain="clinical_finding")
+
+Navigate the hierarchy for "Walking distance"
+→ snomed_get_related(code="165263003")
 ```

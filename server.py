@@ -14,6 +14,7 @@ corresponding URL.  See .env.example for details.
 import os
 import sys
 import json
+import asyncio
 import httpx
 from enum import Enum
 from pathlib import Path
@@ -57,6 +58,7 @@ SYNONYM_CODE = "900000000000013009"
 
 DEFAULT_COUNT = 10
 MAX_COUNT     = 50
+MAX_RELATED   = 50
 
 # ---------------------------------------------------------------------------
 # Full SNOMED CT top-level hierarchy registry (single source of truth)
@@ -203,6 +205,15 @@ class GetByCodeInput(BaseModel):
         min_length=1, max_length=20, pattern=r"^\d+$",
     )
 
+
+class GetRelatedInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, validate_assignment=True, extra="forbid")
+
+    code: str = Field(
+        ..., description="SNOMED CT concept ID (e.g. '229070002')",
+        min_length=1, max_length=20, pattern=r"^\d+$",
+    )
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -253,6 +264,27 @@ async def _expand(params: dict) -> dict:
         r = await client.get(FHIR_EXPAND_URL, params=params)
         r.raise_for_status()
         return r.json()
+
+
+async def _expand_ecl(ecl: str, count: int = MAX_RELATED) -> tuple[list[dict], int | None]:
+    """Run an ECL query via _expand, returning (contains_list, total).
+
+    Swallows exceptions and returns ([], None) on failure so that partial
+    results from concurrent queries are still usable.
+    """
+    fhir_url = f"{SNOMED_BASE}?fhir_vs=ecl/{ecl}"
+    try:
+        data = await _expand({
+            "url": fhir_url,
+            "count": count,
+            "includeDesignations": "true",
+            "_format": "json",
+        })
+        contains = data.get("expansion", {}).get("contains", [])
+        total = data.get("expansion", {}).get("total")
+        return contains, total
+    except Exception:
+        return [], None
 
 # ---------------------------------------------------------------------------
 # Tools
@@ -407,6 +439,111 @@ async def snomed_get_by_code(params: GetByCodeInput) -> str:
     }, indent=2)
 
 
+@mcp.tool(
+    name="snomed_get_related",
+    annotations={
+        "title": "Get Related SNOMED CT Concepts",
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
+)
+async def snomed_get_related(params: GetRelatedInput) -> str:
+    """Navigate the SNOMED CT hierarchy for a concept.
+
+    Returns the concept's parents (immediate supertypes), children
+    (immediate subtypes), and siblings (other children of the same parents).
+    Useful for exploring broader, narrower, or alternative concepts.
+
+    NOTE: This tool only walks the IS-A hierarchy. If the user asks for
+    conceptually related concepts that may live in different branches or domains
+    (e.g., 'quantifiable measures for X', 'procedures related to Y',
+    'assessment scales for Z'), use the 'explore_concept' prompt instead —
+    it combines hierarchy navigation with targeted semantic searches.
+
+    Args:
+        params (GetRelatedInput):
+            - code (str): SNOMED CT numeric concept ID (e.g. '229070002')
+
+    Returns:
+        str: JSON with keys: query, target, parents[], children[], siblings[], counts, error
+    """
+    code = params.code
+
+    # Phase 1: self, parents, and children concurrently
+    self_res, parents_res, children_res = await asyncio.gather(
+        _expand_ecl(code),
+        _expand_ecl(f">!{code}"),
+        _expand_ecl(f"<!{code}"),
+    )
+
+    self_contains, _ = self_res
+    parent_contains, parents_total = parents_res
+    child_contains, children_total = children_res
+
+    # If the concept itself wasn't found, return an error
+    if not self_contains:
+        return json.dumps({
+            "query": {"code": code},
+            "target": None,
+            "parents": [],
+            "children": [],
+            "siblings": [],
+            "counts": None,
+            "error": {"type": "not_found", "message": f"Concept '{code}' not found. Verify the concept ID."},
+        }, indent=2)
+
+    target = _parse_concept(self_contains[0])
+
+    parents = [_parse_concept(c) for c in parent_contains]
+    children = [_parse_concept(c) for c in child_contains]
+
+    # Phase 2: siblings = children of each parent, fetched concurrently
+    sibling_results = await asyncio.gather(
+        *[_expand_ecl(f"<!{c['code']}") for c in parent_contains]
+    ) if parent_contains else []
+
+    # Merge and deduplicate, filtering out self
+    seen_codes = {code}
+    siblings = []
+    siblings_total_adj = 0
+    siblings_truncated = False
+    for sib_contains, sib_total in sibling_results:
+        if sib_total is not None:
+            # total minus self (which we filter out)
+            siblings_total_adj += sib_total - 1
+            if sib_total > len(sib_contains):
+                siblings_truncated = True
+        for c in sib_contains:
+            if c["code"] not in seen_codes:
+                seen_codes.add(c["code"])
+                siblings.append(_parse_concept(c))
+
+    siblings_returned = len(siblings)
+    if not any(t is not None for _, t in sibling_results):
+        siblings_total_adj = None
+        siblings_truncated = False
+
+    return json.dumps({
+        "query": {"code": code},
+        "target": target,
+        "parents": parents,
+        "children": children,
+        "siblings": siblings,
+        "counts": {
+            "parents": len(parents),
+            "children": len(children),
+            "children_total": children_total,
+            "children_truncated": children_total is not None and children_total > len(children),
+            "siblings": siblings_returned,
+            "siblings_total": siblings_total_adj,
+            "siblings_truncated": siblings_truncated,
+        },
+        "error": None,
+    }, indent=2)
+
+
 # ---------------------------------------------------------------------------
 # Prompts
 # ---------------------------------------------------------------------------
@@ -455,6 +592,65 @@ def normalize_clinical_term(raw_input: str, clinical_context: str = "") -> str:
         "- reasoning: <1–2 sentences explaining the match>\n"
         "- status: ACCEPTED | PENDING-REVIEW\n"
         "  (use PENDING-REVIEW if confidence is low or no strong match was found)\n"
+    )
+
+
+@mcp.prompt(name="explore_concept")
+def explore_concept(code: str, intent: str) -> str:
+    """Multi-step workflow to explore SNOMED CT concepts related to a starting concept,
+    guided by the user's semantic intent.
+
+    Goes beyond hierarchy navigation by combining IS-A traversal with targeted
+    searches across domains, so that conceptually related concepts in different
+    branches of the terminology can be discovered.
+
+    Args:
+        code: SNOMED CT concept ID to explore from (e.g. '282097004').
+        intent: What the user is looking for — e.g. 'quantifiable measures',
+                'related procedures', 'diagnostic tests', 'assessment scales'.
+    """
+    return (
+        f"You are exploring SNOMED CT concepts related to concept {code}, "
+        f'guided by this intent: "{intent}"\n\n'
+        "Follow these steps:\n\n"
+        "**Step 1 — Understand the starting concept**\n"
+        "Call snomed_get_by_code to retrieve the full details of the starting concept.\n"
+        "Note its preferred term, FSN, and semantic tag "
+        "(e.g., observable entity, finding, procedure).\n\n"
+        "**Step 2 — Analyze the intent**\n"
+        "Determine what kind of exploration the intent requires:\n"
+        "- **Hierarchy navigation**: The user wants broader, narrower, or sibling concepts "
+        "(e.g., 'parent concepts', 'more specific types', 'alternatives').\n"
+        "  → Use snomed_get_related.\n"
+        "- **Semantic search**: The user wants conceptually related terms that may live "
+        "in different branches or domains "
+        "(e.g., 'quantifiable measures', 'related procedures', 'assessment scales').\n"
+        "  → Generate clinical search terms and use snomed_lookup.\n"
+        "- **Both**: The intent benefits from combining hierarchy traversal with "
+        "targeted searches.\n"
+        "  → Use both tools.\n\n"
+        "**Step 3 — Generate search strategy**\n"
+        "Based on the intent, produce:\n"
+        "a) 2–4 clinical search terms derived from combining the starting concept's "
+        "clinical meaning with the intent. Think about:\n"
+        "   - Which SNOMED domain(s) are most relevant "
+        "(e.g., 'observable_entity' for measures, 'procedure' for interventions, "
+        "'staging_and_scales' for assessment tools)\n"
+        "   - Formal clinical terminology for the intent\n"
+        "   - Related measurement instruments, procedures, or clinical findings\n"
+        "b) Whether hierarchy navigation (snomed_get_related) would also add value.\n\n"
+        "**Step 4 — Execute searches**\n"
+        f"Active domains: {', '.join(_configured_domains)}.\n"
+        "Run your planned searches:\n"
+        "- Call snomed_lookup for each generated term (choose the most appropriate domain, "
+        "or use domain='all' if unsure).\n"
+        "- Call snomed_get_related if hierarchy navigation is part of the strategy.\n"
+        "Run independent calls in parallel where possible.\n\n"
+        "**Step 5 — Synthesize and present**\n"
+        "From all results, select the most relevant concepts that match the intent.\n"
+        "Group them logically (e.g., by domain, by relationship type, by clinical use).\n"
+        "For each concept, briefly explain why it is relevant to the intent.\n"
+        "Flag any concepts where the match is uncertain.\n"
     )
 
 

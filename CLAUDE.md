@@ -37,9 +37,11 @@ Request path: domain name → `_domain_to_ecl()` builds ECL expression (e.g., `<
 **Tools:**
 - `snomed_lookup` — search by clinical term, scoped to a domain
 - `snomed_get_by_code` — fetch full concept details by numeric ID
+- `snomed_get_related` — navigate the SNOMED CT hierarchy (parents, children, siblings) for a concept
 
 **Prompts:**
 - `normalize_clinical_term` — structured 5-step workflow guiding the LLM to normalize lay/informal language into a verified SNOMED CT concept with confidence scoring
+- `explore_concept` — multi-step workflow to explore concepts related to a starting concept, guided by semantic intent (combines hierarchy navigation with targeted searches across domains)
 
 ### Key Design Decisions
 

@@ -4,6 +4,14 @@ An MCP server that provides SNOMED CT clinical terminology lookup via any FHIR R
 
 Compatible servers include [Snowstorm](https://github.com/IHTSDO/snowstorm), [Ontoserver](https://ontoserver.csiro.au), [HAPI FHIR](https://hapifhir.io), and other FHIR-compliant terminology servers.
 
+> [!CAUTION]
+> **Accuracy disclaimer** — The SNOMED CT data returned by this server is sourced directly from
+> authoritative FHIR terminology servers and is accurate at the point of retrieval. However,
+> an LLM processes and presents these results to you, and in doing so may introduce
+> inaccuracies — rephrasing terms, inferring relationships, or adding context that is not
+> present in the original data. Always verify critical clinical information against the
+> raw SNOMED CT codes and preferred terms provided in the tool output.
+
 ## Tools
 
 ### `snomed_lookup`

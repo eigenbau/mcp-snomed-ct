@@ -1,3 +1,14 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#     "httpx>=0.27.0",
+#     "mcp>=1.0.0",
+#     "pydantic>=2.0.0",
+#     "python-dotenv>=1.0.0",
+#     "truststore>=0.10",
+# ]
+# ///
+
 """
 SNOMED CT MCP Server
 

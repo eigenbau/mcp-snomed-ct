@@ -19,7 +19,10 @@ import httpx
 from enum import Enum
 from pathlib import Path
 from pydantic import BaseModel, Field, field_validator, ConfigDict
-from mcp.server.fastmcp import FastMCP
+try:
+    from mcp.server.mcpserver import MCPServer  # mcp>=2
+except ModuleNotFoundError:  # mcp>=1,<2
+    from mcp.server.fastmcp import FastMCP as MCPServer
 
 try:
     from dotenv import load_dotenv
@@ -143,7 +146,7 @@ _default_domain = SnomedDomain(_configured_domains[0]) if len(_configured_domain
 # Server
 # ---------------------------------------------------------------------------
 
-mcp = FastMCP("snomed_ct_mcp")
+mcp = MCPServer("snomed_ct_mcp")
 
 # ---------------------------------------------------------------------------
 # Models

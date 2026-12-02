@@ -12,10 +12,12 @@ corresponding URL.  See .env.example for details.
 """
 
 import os
+import ssl
 import sys
 import json
 import asyncio
 import httpx
+import truststore
 from enum import Enum
 from pathlib import Path
 from pydantic import BaseModel, Field, field_validator, ConfigDict
@@ -41,8 +43,10 @@ _backend = os.environ.get("SNOMED_BACKEND", "remote").strip().lower()
 
 if _backend == "local":
     _fhir_base = os.environ.get("SNOWSTORM_LOCAL_URL", _LOCAL_DEFAULT).rstrip("/")
+    _TIMEOUT = 5.0
 elif _backend == "remote":
     _fhir_base = os.environ.get("FHIR_REMOTE_URL", _REMOTE_DEFAULT).rstrip("/")
+    _TIMEOUT = 15.0
 else:
     print(
         f"ERROR: Unknown SNOMED_BACKEND '{_backend}'.\n"
@@ -52,6 +56,11 @@ else:
     sys.exit(1)
 
 print(f"SNOMED CT backend: {_backend} → {_fhir_base}", file=sys.stderr)
+
+# Verify TLS against the OS trust store instead of httpx's bundled certifi CAs,
+# so that corporate TLS-inspecting proxies (whose root CA is installed in the OS)
+# are trusted.
+_SSL_CONTEXT = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 FHIR_EXPAND_URL = f"{_fhir_base}/ValueSet/$expand"
 SNOMED_BASE = "http://snomed.info/sct"
@@ -259,11 +268,8 @@ def _handle_error(e: Exception) -> str:
     return f"Error: {type(e).__name__}: {e}"
 
 
-_TIMEOUT = 5.0 if _backend == "local" else 15.0
-
-
 async def _expand(params: dict) -> dict:
-    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=_TIMEOUT, verify=_SSL_CONTEXT) as client:
         r = await client.get(FHIR_EXPAND_URL, params=params)
         r.raise_for_status()
         return r.json()

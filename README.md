@@ -116,7 +116,7 @@ When set, the server dynamically builds the domain enum and descriptions so the 
 ## Installation
 
 ```bash
-pip install mcp httpx pydantic
+pip install -r requirements.txt
 ```
 
 ### Claude Desktop config (`claude_desktop_config.json`)
@@ -158,15 +158,34 @@ Using a remote server:
 claude mcp add snomed-ct python /absolute/path/to/server.py
 ```
 
-The server reads its configuration from the `.env` file. You can also pass env vars inline:
+The server reads its configuration from the `.env` file next to `server.py`. You can also pass env vars with `-e`:
 
 ```bash
-SNOMED_BACKEND=local claude mcp add snomed-ct python /absolute/path/to/server.py
+claude mcp add snomed-ct -e SNOMED_BACKEND=local -- python /absolute/path/to/server.py
+```
+
+### Running with uv
+
+The server declares its dependencies as [inline script metadata](https://packaging.python.org/en/latest/specifications/inline-script-metadata/), so [uv](https://docs.astral.sh/uv/getting-started/installation/) can run it without the `pip install` step above. On the first start, uv installs a matching Python and the dependencies into a cached environment.
+
+```bash
+uv run --script /absolute/path/to/server.py
+```
+
+In the Claude Desktop config, replace `"command"` and `"args"` (the `env` block stays the same):
+```json
+"command": "uv",
+"args": ["run", "--script", "/absolute/path/to/server.py"],
+```
+
+For Claude Code:
+```bash
+claude mcp add snomed-ct -- uv run --script /absolute/path/to/server.py
 ```
 
 ## Requirements
 
-- Python 3.10+
+- Python 3.10+ (or [uv](https://docs.astral.sh/uv/), which installs it if needed)
 - One of:
   - A local [Snowstorm](https://github.com/IHTSDO/snowstorm) instance with SNOMED CT loaded
   - A remote FHIR R4 terminology server with SNOMED CT and ECL support

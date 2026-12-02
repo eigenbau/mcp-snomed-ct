@@ -14,6 +14,9 @@ pip install -r requirements.txt
 
 # Run
 python server.py
+
+# Or run with uv (installs the dependencies from the script's inline metadata)
+uv run --script server.py
 ```
 
 The server reads `.env` for configuration. Key variables:
